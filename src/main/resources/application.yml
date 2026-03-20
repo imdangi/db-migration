@@ -1,0 +1,132 @@
+spring:
+  application:
+    name: db-migration-service
+
+  # Spring Batch configuration
+  batch:
+    job:
+      enabled: false  # Disable auto-run; trigger via REST API
+    jdbc:
+      initialize-schema: always  # Use H2 for Batch metadata
+
+  # Batch metadata datasource (H2 in-memory for Spring Batch job repo)
+  datasource:
+    url: jdbc:h2:mem:batchdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+# Source Database (MS SQL Server)
+source:
+  datasource:
+    url: jdbc:sqlserver://source-host:1433;databaseName=SourceDB;encrypt=true;trustServerCertificate=true;loginTimeout=30
+    username: source_user
+    password: source_password
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+    hikari:
+      pool-name: SourceHikariPool
+      minimum-idle: 5
+      maximum-pool-size: 20
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      connection-test-query: SELECT 1
+      data-source-properties:
+        socketTimeout: 30
+        queryTimeout: 3600
+        sendStringParametersAsUnicode: false
+        applicationName: db-migration-service-source
+
+# Target Database (MS SQL Server)
+target:
+  datasource:
+    url: jdbc:sqlserver://target-host:1433;databaseName=TargetDB;encrypt=true;trustServerCertificate=true;loginTimeout=30
+    username: target_user
+    password: target_password
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+    hikari:
+      pool-name: TargetHikariPool
+      minimum-idle: 5
+      maximum-pool-size: 20
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      connection-test-query: SELECT 1
+      data-source-properties:
+        socketTimeout: 30
+        applicationName: db-migration-service-target
+
+# Migration specific configuration
+migration:
+  export:
+    output-dir: ./export-output
+    csv:
+      rollover-size-mb: 100          # Max CSV file size before rollover (MB)
+      delimiter: ","
+      include-header: true
+      quote-character: "\""
+      escape-character: "\\"
+      null-value: "NULL"
+      date-format: "yyyy-MM-dd HH:mm:ss.SSS"
+    chunk-size: 5000                  # Records per chunk
+    fetch-size: 10000                 # JDBC fetch size
+    partition-size: 10                # Rows per partition (in thousands)
+    thread-pool-size: 8              # Parallel threads for export
+    max-retry: 3
+    retry-backoff-ms: 2000
+    skip-limit: 100                   # Max skippable errors per step
+    schemas:                          # Filter schemas (empty = all)
+      - dbo
+    exclude-tables:                   # Tables to exclude
+      - sysdiagrams
+      - __EFMigrationsHistory
+  import:
+    input-dir: ./export-output
+    chunk-size: 5000
+    thread-pool-size: 8
+    max-retry: 3
+    retry-backoff-ms: 2000
+    skip-limit: 100
+    batch-insert-size: 1000          # JDBC batch insert size
+    truncate-before-import: false    # Truncate target table before import
+    create-table-if-not-exists: false
+
+# Server configuration
+server:
+  port: 8080
+  servlet:
+    context-path: /migration
+
+# Actuator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,batch
+  endpoint:
+    health:
+      show-details: always
+
+# Logging
+logging:
+  level:
+    com.dbmigration: DEBUG
+    org.springframework.batch: INFO
+    org.springframework.jdbc: WARN
+    com.zaxxer.hikari: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{jobName}] [%X{stepName}] %logger{36} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{jobName}] [%X{stepName}] %logger{36} - %msg%n"
+  file:
+    name: logs/db-migration.log
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html

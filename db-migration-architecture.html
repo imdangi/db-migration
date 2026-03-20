@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>DB Migration Service — Architecture & Design</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<style>
+:root {
+  --bg:       #0d0f14;
+  --bg2:      #141720;
+  --bg3:      #1c2030;
+  --border:   rgba(255,255,255,.07);
+  --border2:  rgba(255,255,255,.13);
+  --text:     #e8eaf0;
+  --muted:    #7a7f94;
+  --dim:      #4a4f64;
+
+  --teal:     #00d4a0;
+  --teal-d:   #009970;
+  --teal-bg:  rgba(0,212,160,.08);
+  --coral:    #ff6b4a;
+  --coral-d:  #cc4428;
+  --coral-bg: rgba(255,107,74,.08);
+  --blue:     #4a9eff;
+  --blue-bg:  rgba(74,158,255,.08);
+  --amber:    #f5a623;
+  --amber-bg: rgba(245,166,35,.08);
+  --purple:   #a78bfa;
+  --purple-bg:rgba(167,139,250,.08);
+  --gray-bg:  rgba(255,255,255,.04);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+  min-height: 100vh;
+}
+
+/* ── Header ── */
+header {
+  border-bottom: 1px solid var(--border);
+  padding: 3rem 0 2.5rem;
+  background: linear-gradient(180deg, rgba(0,212,160,.04) 0%, transparent 100%);
+}
+.header-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 2rem;
+}
+.tag-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+}
+.tag {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 3px;
+  border: 1px solid;
+  letter-spacing: .04em;
+}
+.tag-teal   { color: var(--teal);   border-color: var(--teal-d);   background: var(--teal-bg); }
+.tag-coral  { color: var(--coral);  border-color: var(--coral-d);  background: var(--coral-bg);}
+.tag-blue   { color: var(--blue);   border-color: rgba(74,158,255,.3); background: var(--blue-bg); }
+.tag-amber  { color: var(--amber);  border-color: rgba(245,166,35,.3); background: var(--amber-bg);}
+.tag-purple { color: var(--purple); border-color: rgba(167,139,250,.3);background: var(--purple-bg);}
+.tag-gray   { color: var(--muted);  border-color: var(--border2);  background: var(--gray-bg); }
+
+h1 {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 2.2rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -.03em;
+  color: var(--text);
+  margin-bottom: .75rem;
+}
+h1 span { color: var(--teal); }
+.subtitle {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 300;
+  max-width: 600px;
+}
+
+/* ── Nav ── */
+nav {
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+.nav-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 2rem;
+  display: flex;
+  gap: 0;
+  overflow-x: auto;
+}
+.nav-inner a {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+  padding: .85rem 1rem;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  transition: color .15s, border-color .15s;
+  letter-spacing: .02em;
+}
+.nav-inner a:hover { color: var(--text); border-bottom-color: var(--border2); }
+.nav-inner a.active { color: var(--teal); border-bottom-color: var(--teal); }
+
+/* ── Main layout ── */
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 3rem 2rem;
+}
+
+section { margin-bottom: 5rem; }
+
+.section-label {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: .12em;
+  color: var(--teal);
+  text-transform: uppercase;
+  margin-bottom: 1rem;
+}
+h2 {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: .5rem;
+  letter-spacing: -.02em;
+}
+.section-desc {
+  color: var(--muted);
+  font-size: 14px;
+  max-width: 680px;
+  margin-bottom: 2rem;
+}
+
+/* ── Architecture diagram ── */
+.arch-diagram {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.arch-svg-wrap { padding: 2rem; overflow-x: auto; }
+.arch-legend {
+  display: flex;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  padding: 1rem 2rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg3);
+}
+.leg-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  font-family: 'IBM Plex Mono', monospace;
+}
+.leg-dot {
+  width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0;
+}
+
+/* ── Decision grid ── */
+.decision-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.dec-card {
+  background: var(--bg2);
+  padding: 1.5rem;
+  transition: background .15s;
+}
+.dec-card:hover { background: var(--bg3); }
+.dec-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: .75rem;
+}
+.dec-icon {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bg);
+  padding: 3px 7px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ic-teal   { background: var(--teal); }
+.ic-coral  { background: var(--coral); }
+.ic-blue   { background: var(--blue); }
+.ic-amber  { background: var(--amber); }
+.ic-purple { background: var(--purple); }
+.ic-gray   { background: var(--muted); }
+
+.dec-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.35;
+}
+.dec-body {
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.dec-body code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--teal);
+  background: var(--teal-bg);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* ── Flow pipeline ── */
+.pipeline {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.pipe-step {
+  flex: 1;
+  min-width: 150px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-right: none;
+  padding: 1.25rem 1rem;
+  position: relative;
+}
+.pipe-step:first-child { border-radius: 6px 0 0 6px; }
+.pipe-step:last-child  { border-radius: 0 6px 6px 0; border-right: 1px solid var(--border); }
+.pipe-step::after {
+  content: '';
+  position: absolute;
+  right: -13px; top: 50%;
+  transform: translateY(-50%);
+  width: 0; height: 0;
+  border-top: 14px solid transparent;
+  border-bottom: 14px solid transparent;
+  border-left: 13px solid var(--border2);
+  z-index: 2;
+}
+.pipe-step:last-child::after { display: none; }
+.pipe-step::before {
+  content: '';
+  position: absolute;
+  right: -12px; top: 50%;
+  transform: translateY(-50%);
+  width: 0; height: 0;
+  border-top: 14px solid transparent;
+  border-bottom: 14px solid transparent;
+  border-left: 13px solid var(--bg2);
+  z-index: 3;
+}
+.pipe-step:last-child::before { display: none; }
+.pipe-num {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  color: var(--dim);
+  margin-bottom: 5px;
+  letter-spacing: .08em;
+}
+.pipe-name {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  margin-bottom: 4px;
+  line-height: 1.3;
+}
+.pipe-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.pipe-teal  { border-top: 2px solid var(--teal); }
+.pipe-coral { border-top: 2px solid var(--coral); }
+.pipe-blue  { border-top: 2px solid var(--blue); }
+.pipe-amber { border-top: 2px solid var(--amber); }
+
+/* ── Fault tolerance visual ── */
+.fault-chain {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 1.5rem;
+}
+.fault-box {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1.25rem;
+  position: relative;
+}
+.fault-box::after {
+  content: '→';
+  position: absolute;
+  right: -18px; top: 50%;
+  transform: translateY(-50%);
+  color: var(--dim);
+  font-size: 16px;
+  z-index: 2;
+}
+.fault-box:last-child::after { display: none; }
+.fault-level {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.fl-1 { color: var(--teal); }
+.fl-2 { color: var(--amber); }
+.fl-3 { color: var(--coral); }
+.fault-name {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.fault-detail { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.fault-note {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--purple);
+  border-radius: 4px;
+  padding: .85rem 1rem;
+  font-size: 13px;
+  color: var(--muted);
+}
+.fault-note code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--purple);
+  background: var(--purple-bg);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* ── Datasource table ── */
+.ds-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.ds-table th {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  text-align: left;
+  padding: .75rem 1rem;
+  border-bottom: 1px solid var(--border2);
+  background: var(--bg3);
+}
+.ds-table td {
+  padding: .85rem 1rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.ds-table tr:last-child td { border-bottom: none; }
+.ds-table tr:hover td { background: var(--bg3); }
+.ds-table td:first-child {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+.ds-table td code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--amber);
+  background: var(--amber-bg);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.ds-wrap {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* ── Partition strategy ── */
+.part-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.part-box {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.part-head {
+  padding: .85rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.part-badge {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 3px;
+}
+.pb-fast { background: var(--teal); color: #000; }
+.pb-safe { background: var(--amber); color: #000; }
+.part-head-title {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+.part-body { padding: 1rem 1.1rem; }
+.part-code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--teal);
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: .65rem .85rem;
+  margin-bottom: .75rem;
+  line-height: 1.6;
+}
+.part-code.amber { color: var(--amber); }
+.part-points { list-style: none; padding: 0; }
+.part-points li {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 3px 0 3px 14px;
+  position: relative;
+  line-height: 1.55;
+}
+.part-points li::before {
+  content: '·';
+  position: absolute;
+  left: 0;
+  color: var(--dim);
+}
+
+/* ── SB5 changes callout ── */
+.changes-list { display: flex; flex-direction: column; gap: 10px; }
+.change-item {
+  display: grid;
+  grid-template-columns: 220px 1fr 1fr;
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 13px;
+}
+.ci-label {
+  background: var(--bg2);
+  padding: .85rem 1rem;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+}
+.ci-before {
+  background: rgba(255,107,74,.04);
+  padding: .85rem 1rem;
+  color: var(--coral);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ci-after {
+  background: rgba(0,212,160,.04);
+  padding: .85rem 1rem;
+  color: var(--teal);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ci-label-head {
+  color: var(--dim);
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  display: block;
+  margin-bottom: 3px;
+}
+.strike { text-decoration: line-through; opacity: .55; }
+
+/* ── Rollover ── */
+.rollover-vis {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+.rollover-files {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.rf {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rf-main  { color: var(--teal);   border-color: var(--teal-d);  background: var(--teal-bg); }
+.rf-roll  { color: var(--amber);  border-color: rgba(245,166,35,.3); background: var(--amber-bg); }
+.rf-arrow { color: var(--muted); font-size: 16px; line-height: 1; }
+.rf-size  { font-size: 10px; color: var(--muted); }
+.rollover-rule {
+  font-size: 13px;
+  color: var(--muted);
+  padding: .75rem 1rem;
+  background: var(--bg3);
+  border-radius: 4px;
+  border-left: 3px solid var(--teal);
+}
+.rollover-rule code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--teal);
+  background: var(--teal-bg);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* ── REST API ref ── */
+.api-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.api-table th {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--dim);
+  text-align: left;
+  padding: .65rem 1rem;
+  border-bottom: 1px solid var(--border2);
+  background: var(--bg3);
+}
+.api-table td {
+  padding: .8rem 1rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  vertical-align: middle;
+}
+.api-table tr:last-child td { border-bottom: none; }
+.api-table tr:hover td { background: var(--bg3); }
+.method {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 3px;
+}
+.m-post { background: rgba(0,212,160,.15); color: var(--teal); }
+.m-get  { background: var(--blue-bg); color: var(--blue); }
+.endpoint {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--text);
+}
+
+/* ── Footer ── */
+footer {
+  border-top: 1px solid var(--border);
+  padding: 2rem;
+  text-align: center;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* ── Responsive ── */
+@media (max-width: 700px) {
+  h1 { font-size: 1.5rem; }
+  .fault-chain { grid-template-columns: 1fr; }
+  .fault-box::after { display: none; }
+  .part-grid { grid-template-columns: 1fr; }
+  .change-item { grid-template-columns: 1fr; }
+  .pipeline { flex-direction: column; }
+  .pipe-step { border-right: 1px solid var(--border); border-bottom: none; border-radius: 0; }
+  .pipe-step:first-child { border-radius: 6px 6px 0 0; }
+  .pipe-step:last-child  { border-radius: 0 0 6px 6px; }
+  .pipe-step::after, .pipe-step::before { display: none; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="tag-row">
+      <span class="tag tag-teal">Spring Boot 3.4.2</span>
+      <span class="tag tag-teal">Spring Batch 5</span>
+      <span class="tag tag-blue">Java 21</span>
+      <span class="tag tag-gray">MS SQL Server</span>
+      <span class="tag tag-amber">Apache Commons CSV 1.12</span>
+      <span class="tag tag-gray">HikariCP</span>
+      <span class="tag tag-coral">Micrometer + Prometheus</span>
+      <span class="tag tag-purple">H2 Metadata Store</span>
+    </div>
+    <h1>DB Migration<br><span>Service</span></h1>
+    <p class="subtitle">Architecture & design decisions — Export/Import utility for MS SQL Server with Spring Batch partitioning, CSV rollover, multi-threading, and fault tolerance.</p>
+  </div>
+</header>
+
+<nav>
+  <div class="nav-inner">
+    <a href="#architecture" class="active">Architecture</a>
+    <a href="#export-pipeline">Export pipeline</a>
+    <a href="#import-pipeline">Import pipeline</a>
+    <a href="#partitioning">Partitioning</a>
+    <a href="#fault-tolerance">Fault tolerance</a>
+    <a href="#datasources">DataSources</a>
+    <a href="#csv-rollover">CSV rollover</a>
+    <a href="#sb5-changes">SB5 changes</a>
+    <a href="#rest-api">REST API</a>
+  </div>
+</nav>
+
+<main>
+
+<!-- ── Architecture overview ── -->
+<section id="architecture">
+  <div class="section-label">01 — Overview</div>
+  <h2>System architecture</h2>
+  <p class="section-desc">Three-tier pipeline: REST API triggers async Spring Batch jobs, which fan out into partitioned worker steps, each reading from a JDBC cursor or CSV and writing to file or database.</p>
+
+  <div class="arch-diagram">
+    <div class="arch-svg-wrap">
+      <svg width="100%" viewBox="0 0 1020 520" style="min-width:700px;display:block">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M1 2L8 5L1 8" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </marker>
+          <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M1 2L8 5L1 8" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </marker>
+        </defs>
+
+        <!-- REST API -->
+        <rect x="330" y="20" width="360" height="52" rx="6" fill="rgba(167,139,250,.08)" stroke="rgba(167,139,250,.4)" stroke-width="1"/>
+        <text x="510" y="42" text-anchor="middle" font-family="IBM Plex Mono" font-size="13" font-weight="600" fill="#a78bfa">REST API</text>
+        <text x="510" y="59" text-anchor="middle" font-family="IBM Plex Sans" font-size="11" fill="rgba(167,139,250,.6)">MigrationController · DiscoveryController</text>
+
+        <!-- arrows REST → jobs -->
+        <path d="M440,72 L280,122" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="1" marker-end="url(#arr)"/>
+        <path d="M580,72 L740,122" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="1" marker-end="url(#arr)"/>
+
+        <!-- Export Job -->
+        <rect x="100" y="122" width="360" height="52" rx="6" fill="rgba(0,212,160,.07)" stroke="rgba(0,212,160,.35)" stroke-width="1"/>
+        <text x="280" y="144" text-anchor="middle" font-family="IBM Plex Mono" font-size="13" font-weight="600" fill="#00d4a0">Export job</text>
+        <text x="280" y="161" text-anchor="middle" font-family="IBM Plex Sans" font-size="11" fill="rgba(0,212,160,.55)">SimpleJobBuilder · per-table partitioned master steps</text>
+
+        <!-- Import Job -->
+        <rect x="560" y="122" width="360" height="52" rx="6" fill="rgba(255,107,74,.07)" stroke="rgba(255,107,74,.35)" stroke-width="1"/>
+        <text x="740" y="144" text-anchor="middle" font-family="IBM Plex Mono" font-size="13" font-weight="600" fill="#ff6b4a">Import job</text>
+        <text x="740" y="161" text-anchor="middle" font-family="IBM Plex Sans" font-size="11" fill="rgba(255,107,74,.55)">CsvFilePartitioner · one step per CSV file</text>
+
+        <!-- arrows export → partitioner/reader -->
+        <path d="M280,174 L280,224" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="1" marker-end="url(#arr)"/>
+        <path d="M740,174 L740,224" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="1" marker-end="url(#arr)"/>
+
+        <!-- Partitioner + JDBC reader -->
+        <rect x="100" y="224" width="360" height="52" rx="6" fill="rgba(0,212,160,.05)" stroke="rgba(0,212,160,.2)" stroke-width="1"/>
+        <text x="280" y="246" text-anchor="middle" font-family="IBM Plex Mono" font-size="12" font-weight="600" fill="rgba(0,212,160,.9)">TableExportPartitioner + JdbcPagingItemReader</text>
+        <text x="280" y="263" text-anchor="middle" font-family="IBM Plex Sans" font-size="11" fill="rgba(0,212,160,.5)">PK range · OFFSET fallback · WITH(NOLOCK) · fetchSize=10000</text>
+
+        <!-- CsvFilePartitioner + reader -->
+        <rect x="560" y="224" width="360" height="52" rx="6" fill="rgba(255,107,74,.05)" stroke="rgba(255,107,74,.2)" stroke-width="1"/>
+        <text x="740" y="246" text-anchor="middle" font-family="IBM Plex Mono" font-size="12" font-weight="600" fill="rgba(255,107,74,.9)">CsvFilePartitioner + CsvMapItemReader</text>
+        <text x="740" y="263" text-anchor="middle" font-family="IBM Plex Sans" font-size="11" fill="rgba(255,107,74,.5)">resumable cursor · header-driven · Commons CSV</text>
+
+        <!-- arrows → writers -->
+        <path d="M220,276 L160,326" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1" marker-end="url(#arr)"/>
+        <path d="M340,276 L400,326" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1" marker-end="url(#arr)"/>
+        <path d="M680,276 L620,326" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1" marker-end="url(#arr)"/>
+        <path d="M800,276 L860,326" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1" marker-end="url(#arr)"/>
+
+        <!-- Worker labels -->
+        <text x="183" y="308" text-anchor="middle" font-family="IBM Plex Mono" font-size="10" fill="rgba(255,255,255,.22)">worker-1</text>
+        <text x="375" y="308" text-anchor="middle" font-family="IBM Plex Mono" font-size="10" fill="rgba(255,255,255,.22)">worker-N</text>
+        <text x="648" y="308" text-anchor="middle" font-family="IBM Plex Mono" font-size="10" fill="rgba(255,255,255,.22)">worker-1</text>
+        <text x="840" y="308" text-anchor="middle" font-family="IBM Plex Mono" font-size="10" fill="rgba(255,255,255,.22)">worker-N</text>
+
+        <!-- RolloverFlatFileItemWriter -->
+        <rect x="100" y="326" width="360" height="52" rx="6" fill="rgba(245,166,35,.06)" stroke="rgba(245,166,35,.3)" stroke-width="1"/>
+        <text x="280" y="348" text-anchor="middle" font-family="IBM Plex Mono" font-size="12" font-weight="600" fill="#f5a623">RolloverFlatFileItemWriter</text>
+        <text x="280" y="365" text-anchor="middle" font-family="IBM Plex Sans" font-size="11" fill="rgba(245,166,35,.5)">100 MB rollover · synchronized · ExecutionContext checkpoint</text>
+
+        <!-- DynamicJdbcBatchItemWriter -->
+        <rect x="560" y="326" width="360" height="52" rx="6" fill="rgba(74,158,255,.06)" stroke="rgba(74,158,255,.3)" stroke-width="1"/>
+        <text x="740" y="348" text-anchor="middle" font-family="IBM Plex Mono" font-size="12" font-weight="600" fill="#4a9eff">DynamicJdbcBatchItemWriter</text>
+        <text x="740" y="365" text-anchor="middle" font-family="IBM Plex Sans" font-size="11" fill="rgba(74,158,255,.5)">addBatch() · 1000 rows/trip · dynamic INSERT</text>
+
+        <!-- arrows to DBs -->
+        <path d="M200,378 L200,418" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1" marker-end="url(#arr)"/>
+        <path d="M360,378 L360,418" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1" marker-end="url(#arr)"/>
+        <path d="M740,378 L740,418" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1" marker-end="url(#arr)"/>
+
+        <!-- Source SQL Server -->
+        <rect x="100" y="418" width="260" height="44" rx="6" fill="rgba(74,158,255,.06)" stroke="rgba(74,158,255,.25)" stroke-width="1"/>
+        <text x="230" y="437" text-anchor="middle" font-family="IBM Plex Mono" font-size="12" font-weight="500" fill="#4a9eff">Source SQL Server</text>
+        <text x="230" y="452" text-anchor="middle" font-family="IBM Plex Sans" font-size="10" fill="rgba(74,158,255,.5)">readOnly · autoCommit=false · 20 conns</text>
+
+        <!-- CSV Files -->
+        <rect x="390" y="418" width="240" height="44" rx="6" fill="rgba(245,166,35,.06)" stroke="rgba(245,166,35,.25)" stroke-width="1"/>
+        <text x="510" y="437" text-anchor="middle" font-family="IBM Plex Mono" font-size="12" font-weight="500" fill="#f5a623">CSV files</text>
+        <text x="510" y="452" text-anchor="middle" font-family="IBM Plex Sans" font-size="10" fill="rgba(245,166,35,.5)">orders.csv · orders_part_002.csv …</text>
+
+        <!-- Target SQL Server -->
+        <rect x="660" y="418" width="260" height="44" rx="6" fill="rgba(74,158,255,.06)" stroke="rgba(74,158,255,.25)" stroke-width="1"/>
+        <text x="790" y="437" text-anchor="middle" font-family="IBM Plex Mono" font-size="12" font-weight="500" fill="#4a9eff">Target SQL Server</text>
+        <text x="790" y="452" text-anchor="middle" font-family="IBM Plex Sans" font-size="10" fill="rgba(74,158,255,.5)">read-write · 20 conns · batch insert</text>
+
+        <!-- H2 / Spring Batch repo - dashed lines -->
+        <path d="M30,148 L30,490 L90,490" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="1" stroke-dasharray="4 3"/>
+        <path d="M990,148 L990,490 L930,490" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="1" stroke-dasharray="4 3"/>
+        <rect x="90" y="475" width="750" height="30" rx="4" fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.1)" stroke-width="1" stroke-dasharray="3 2"/>
+        <text x="467" y="494" text-anchor="middle" font-family="IBM Plex Mono" font-size="11" fill="rgba(255,255,255,.3)">Spring Batch JobRepository (H2) · checkpoint every chunk · retry/skip metadata</text>
+      </svg>
+    </div>
+    <div class="arch-legend">
+      <div class="leg-item"><div class="leg-dot" style="background:#a78bfa"></div>REST API</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#00d4a0"></div>Export pipeline</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#ff6b4a"></div>Import pipeline</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#f5a623"></div>CSV storage</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#4a9eff"></div>SQL Server</div>
+      <div class="leg-item"><div class="leg-dot" style="background:rgba(255,255,255,.2)"></div>H2 batch metadata</div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Export pipeline ── -->
+<section id="export-pipeline">
+  <div class="section-label">02 — Export</div>
+  <h2>Export pipeline</h2>
+  <p class="section-desc">From REST trigger to CSV file — five stages executed in parallel across all discovered tables.</p>
+
+  <div class="pipeline" style="margin-bottom:2rem">
+    <div class="pipe-step pipe-teal">
+      <div class="pipe-num">01</div>
+      <div class="pipe-name">Table discovery</div>
+      <div class="pipe-sub">DatabaseMetaData introspection at bean init. Columns, PK type, row count, PK range.</div>
+    </div>
+    <div class="pipe-step pipe-teal">
+      <div class="pipe-num">02</div>
+      <div class="pipe-name">Partitioning</div>
+      <div class="pipe-sub">PK range split for numeric PKs. OFFSET/FETCH fallback for all others.</div>
+    </div>
+    <div class="pipe-step pipe-teal">
+      <div class="pipe-num">03</div>
+      <div class="pipe-name">JDBC streaming</div>
+      <div class="pipe-sub">JdbcPagingItemReader. fetchSize=10K. WITH(NOLOCK). Server-side cursor.</div>
+    </div>
+    <div class="pipe-step pipe-teal">
+      <div class="pipe-num">04</div>
+      <div class="pipe-name">CSV writing</div>
+      <div class="pipe-sub">RolloverFlatFileItemWriter. Synchronized. 100 MB rollover threshold.</div>
+    </div>
+    <div class="pipe-step pipe-teal">
+      <div class="pipe-num">05</div>
+      <div class="pipe-name">Checkpoint</div>
+      <div class="pipe-sub">fileIndex + bytesWritten persisted to ExecutionContext each commit.</div>
+    </div>
+  </div>
+
+  <div class="decision-grid">
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-teal">SB5</span>
+        <div class="dec-title">SimpleJobBuilder for step sequencing</div>
+      </div>
+      <div class="dec-body"><code>JobBuilder.start(Step)</code> returns <code>SimpleJobBuilder</code>. Its <code>.next(Step)</code> always returns <code>SimpleJobBuilder</code> — type-stable across for-loop iterations. <code>FlowBuilder</code> and <code>JobBuilder.start(Flow)</code> were both removed in Spring Batch 5.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-teal">INIT</span>
+        <div class="dec-title">Table discovery at @Bean construction</div>
+      </div>
+      <div class="dec-body">Runs inside <code>exportJob()</code> when the Spring application context loads. If the source DB is unreachable, the application fails immediately and loudly — not silently mid-job after deployment.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-teal">ISO</span>
+        <div class="dec-title">Per-table step isolation</div>
+      </div>
+      <div class="dec-body">Each table is a separate partitioned master step. A failed table step (permissions, bad schema) fails in isolation without aborting exports of all other tables. Spring Batch records each independently.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-teal">THR</span>
+        <div class="dec-title">TaskExecutorPartitionHandler threading</div>
+      </div>
+      <div class="dec-body">Partitions run on <code>exportTaskExecutor</code>: core=threadPoolSize, max=2×, queue=10×. Named thread factory with uncaught-exception handler. <code>waitForTasksToCompleteOnShutdown=true</code> prevents truncated CSVs on SIGTERM.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Import pipeline ── -->
+<section id="import-pipeline">
+  <div class="section-label">03 — Import</div>
+  <h2>Import pipeline</h2>
+  <p class="section-desc">From CSV directory to target database — parallel file-level workers with dynamic column mapping.</p>
+
+  <div class="pipeline" style="margin-bottom:2rem">
+    <div class="pipe-step pipe-coral">
+      <div class="pipe-num">01</div>
+      <div class="pipe-name">File discovery</div>
+      <div class="pipe-sub">CsvFilePartitioner scans output dir. One partition per CSV file including rollover parts.</div>
+    </div>
+    <div class="pipe-step pipe-coral">
+      <div class="pipe-num">02</div>
+      <div class="pipe-name">CSV reading</div>
+      <div class="pipe-sub">CsvMapItemReader. SynchronizedItemStreamReader wrapper. Header-driven column map.</div>
+    </div>
+    <div class="pipe-step pipe-coral">
+      <div class="pipe-num">03</div>
+      <div class="pipe-name">Schema detection</div>
+      <div class="pipe-sub">Header row → column list → dynamic INSERT SQL. Zero config required.</div>
+    </div>
+    <div class="pipe-step pipe-coral">
+      <div class="pipe-num">04</div>
+      <div class="pipe-name">Batch INSERT</div>
+      <div class="pipe-sub">PreparedStatement.addBatch(). 1,000 rows/trip. Configurable via batch-insert-size.</div>
+    </div>
+    <div class="pipe-step pipe-coral">
+      <div class="pipe-num">05</div>
+      <div class="pipe-name">Checkpoint</div>
+      <div class="pipe-sub">recordsRead persisted to ExecutionContext. Skips on restart. No duplicate inserts.</div>
+    </div>
+  </div>
+
+  <div class="decision-grid">
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-coral">FILE</span>
+        <div class="dec-title">One partition per CSV file</div>
+      </div>
+      <div class="dec-body">Rollover files (<code>orders_part_002.csv</code>) become separate partitions and run in parallel. Import throughput scales with thread pool size regardless of whether one table spanned 50 rollover files.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-coral">SYNC</span>
+        <div class="dec-title">SynchronizedItemStreamReader wrapper</div>
+      </div>
+      <div class="dec-body"><code>ItemStreamReader</code> is not thread-safe by default in Spring Batch 5. Without <code>SynchronizedItemStreamReader</code>, concurrent partition threads corrupt the reader's internal cursor state and produce duplicate or missing rows.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-coral">DYN</span>
+        <div class="dec-title">Dynamic INSERT from CSV header</div>
+      </div>
+      <div class="dec-body"><code>DynamicJdbcBatchItemWriter</code> reads the first CSV row to build the column list and <code>INSERT INTO [schema].[table] (col1, col2...) VALUES (?, ?...)</code> at runtime. No schema mapping config. Survives column additions.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-coral">PERF</span>
+        <div class="dec-title">PreparedStatement batch inserts</div>
+      </div>
+      <div class="dec-body"><code>addBatch()</code> + <code>executeBatch()</code> sends 1,000 rows per JDBC round-trip. For a 10M row table: ~10,000 network calls instead of 10,000,000. The ratio difference is the entire performance argument for batch mode.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Partitioning ── -->
+<section id="partitioning">
+  <div class="section-label">04 — Partitioning</div>
+  <h2>Partitioning strategy</h2>
+  <p class="section-desc">Two modes depending on the table's primary key structure. PK-range is always preferred for large tables — it avoids the O(n) OFFSET cost of page N.</p>
+
+  <div class="part-grid">
+    <div class="part-box">
+      <div class="part-head">
+        <span class="part-badge pb-fast">FAST</span>
+        <span class="part-head-title">PK range partitioning</span>
+      </div>
+      <div class="part-body">
+        <div class="part-code">WHERE [OrderId] BETWEEN :minValue<br>AND :maxValue</div>
+        <ul class="part-points">
+          <li>Used when: single numeric PK (INT, BIGINT, SMALLINT, DECIMAL)</li>
+          <li>TableDiscoveryService detects PK type via <code>DatabaseMetaData.getPrimaryKeys()</code></li>
+          <li>Splits <code>[minPk, maxPk]</code> into N equal ranges across gridSize threads</li>
+          <li>Each partition = narrow index seek, no full-table scan, no OFFSET overhead</li>
+          <li><code>provider.init(dataSource)</code> required in Spring Batch 5 — introspects DB dialect</li>
+        </ul>
+      </div>
+    </div>
+    <div class="part-box">
+      <div class="part-head">
+        <span class="part-badge pb-safe">SAFE</span>
+        <span class="part-head-title">OFFSET/FETCH fallback</span>
+      </div>
+      <div class="part-body">
+        <div class="part-code amber">SELECT ... FROM [dbo].[AuditLog]<br>ORDER BY [Message]<br>OFFSET N ROWS FETCH NEXT M ROWS ONLY</div>
+        <ul class="part-points">
+          <li>Used when: composite PK, string PK, no PK, or non-numeric PK column</li>
+          <li>SqlServerPagingQueryProvider generates native T-SQL paging syntax</li>
+          <li>Partitions by OFFSET — slower for large N, but universally applicable</li>
+          <li>maxItemCount caps each partition's row window automatically</li>
+          <li>All tables export correctly — zero config required</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Fault tolerance ── -->
+<section id="fault-tolerance">
+  <div class="section-label">05 — Reliability</div>
+  <h2>Fault tolerance hierarchy</h2>
+  <p class="section-desc">Three nested layers before a chunk fails permanently. Two exception types to short-circuit the entire chain.</p>
+
+  <div class="fault-chain">
+    <div class="fault-box">
+      <div class="fault-level fl-1">Layer 1 — Retry</div>
+      <div class="fault-name">Retry × 3</div>
+      <div class="fault-detail">FixedBackOffPolicy, 2 second delay. Handles transient SQL Server timeouts, network blips, connection pool exhaustion.</div>
+    </div>
+    <div class="fault-box">
+      <div class="fault-level fl-2">Layer 2 — Skip</div>
+      <div class="fault-name">Skip limit 100</div>
+      <div class="fault-detail">Once retries are exhausted, the bad record is skipped and logged. Up to 100 skips per step before the step fails. Handles corrupt rows, encoding errors.</div>
+    </div>
+    <div class="fault-box">
+      <div class="fault-level fl-3">Layer 3 — Fail</div>
+      <div class="fault-name">FAILED status</div>
+      <div class="fault-detail">Spring Batch persists the exact chunk offset to H2. POST /jobs/export with resume:true restarts from the last committed chunk. No data re-processed.</div>
+    </div>
+  </div>
+
+  <div class="fault-note">
+    <strong style="color:var(--purple);font-family:'IBM Plex Mono',monospace;font-size:12px">Non-retryable bypass</strong><br>
+    <code>NonRetryableExportException</code> and <code>NonRetryableImportException</code> skip both retry and skip layers entirely. Used for: filesystem full, schema mismatch, invalid SQL — failures that would never succeed on any number of retries. Declare with <code>.noRetry(NonRetryableExportException.class)</code> and <code>.noSkip(...)</code> in the StepBuilder fault-tolerant DSL.
+  </div>
+</section>
+
+<!-- ── DataSources ── -->
+<section id="datasources">
+  <div class="section-label">06 — Data layer</div>
+  <h2>DataSource configuration</h2>
+  <p class="section-desc">Three completely isolated HikariCP pools, three transaction managers. No connection or transaction is ever shared across pipelines.</p>
+
+  <div class="ds-wrap" style="margin-bottom:1.5rem">
+    <table class="ds-table">
+      <thead>
+        <tr>
+          <th>Bean name</th>
+          <th>Database</th>
+          <th>Spring annotations</th>
+          <th>Key settings</th>
+          <th>Purpose</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>batchDataSource</td>
+          <td>H2 in-memory</td>
+          <td><code>@Primary</code> <code>@BatchDataSource</code></td>
+          <td>jdbc:h2:mem:batchdb, autoInit</td>
+          <td>Spring Batch job/step metadata, ExecutionContext, retry counts</td>
+        </tr>
+        <tr>
+          <td>sourceDataSource</td>
+          <td>MS SQL Server</td>
+          <td>—</td>
+          <td><code>readOnly=true</code>, <code>autoCommit=false</code>, max 20 conns</td>
+          <td>Read-only cursor streaming from source tables</td>
+        </tr>
+        <tr>
+          <td>targetDataSource</td>
+          <td>MS SQL Server</td>
+          <td>—</td>
+          <td>read-write, max 20 conns, batch insert</td>
+          <td>Bulk INSERT into target tables during import</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="decision-grid">
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-blue">QUAL</span>
+        <div class="dec-title">Explicit @Autowired constructor, not @RequiredArgsConstructor</div>
+      </div>
+      <div class="dec-body">Lombok's <code>@RequiredArgsConstructor</code> does not propagate field-level annotations to constructor parameters. <code>@Qualifier("sourceDataSource")</code> on a field is silently ignored — Spring injects whichever <code>DataSource</code> is primary. The only safe pattern is an explicit constructor with <code>@Qualifier</code> on the parameter itself.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-blue">READ</span>
+        <div class="dec-title">readOnly=true + autoCommit=false on source pool</div>
+      </div>
+      <div class="dec-body"><code>readOnly=true</code> lets SQL Server skip redo-log writes on reads — measurable throughput improvement on large tables. <code>autoCommit=false</code> keeps the implicit transaction open across JDBC fetch pages. Without it, the server-side cursor closes after page 1 and all subsequent reads return zero rows.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-blue">H2</span>
+        <div class="dec-title">H2 for Spring Batch metadata</div>
+      </div>
+      <div class="dec-body">Spring Batch needs relational storage for <code>BATCH_JOB_INSTANCE</code>, <code>BATCH_JOB_EXECUTION</code>, <code>BATCH_STEP_EXECUTION</code>, and <code>BATCH_JOB_EXECUTION_CONTEXT</code>. H2 in-memory avoids polluting source or target schemas. <code>initialize-schema: always</code> auto-creates tables on every startup.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-blue">TX</span>
+        <div class="dec-title">Three independent transaction managers</div>
+      </div>
+      <div class="dec-body">Each datasource has its own <code>DataSourceTransactionManager</code>. Spring Batch's chunk commit uses the source or target transaction manager — never H2's. No XA or distributed transactions needed because export and import are independent pipelines that never write to two databases in the same chunk.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ── CSV Rollover ── -->
+<section id="csv-rollover">
+  <div class="section-label">07 — Storage</div>
+  <h2>CSV rollover design</h2>
+  <p class="section-desc">Files cap at a configurable size. The rollover sequence is atomic. Restarts append from the correct position.</p>
+
+  <div class="rollover-vis">
+    <div class="rollover-files">
+      <div class="rf rf-main">orders.csv <span class="rf-size">≤ 100 MB</span></div>
+      <div class="rf-arrow">→</div>
+      <div class="rf rf-roll">orders_part_002.csv <span class="rf-size">≤ 100 MB</span></div>
+      <div class="rf-arrow">→</div>
+      <div class="rf rf-roll">orders_part_003.csv <span class="rf-size">≤ 100 MB</span></div>
+      <div class="rf-arrow">→</div>
+      <div class="rf rf-roll">orders_part_NNN.csv</div>
+    </div>
+    <div class="rollover-rule">
+      Rollover triggers when <code>bytesWritten &gt;= rolloverSizeMb × 1024 × 1024</code>. The sequence — flush → close current file → increment fileIndex → open new file → write header — runs inside a <code>synchronized</code> block to prevent concurrent partition threads from racing on the same writer instance.
+    </div>
+  </div>
+
+  <div class="decision-grid">
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-amber">SYNC</span>
+        <div class="dec-title">synchronized write() method</div>
+      </div>
+      <div class="dec-body">Multiple partition threads get separate step-scoped writer instances via <code>@StepScope</code>. However, <code>synchronized</code> makes the rollover sequence (flush → close → open) atomic within each instance, preventing two threads in the same partition from corrupting a file boundary.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-amber">CTX</span>
+        <div class="dec-title">ExecutionContext checkpointing</div>
+      </div>
+      <div class="dec-body"><code>fileIndex</code> and <code>bytesWritten</code> are stored in Spring Batch's <code>ExecutionContext</code> via <code>update()</code> called after every chunk commit. On restart, <code>open()</code> reads these values and reopens the correct rollover file — appending from the right position. No duplicate rows.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-amber">HDR</span>
+        <div class="dec-title">Header written once per file only</div>
+      </div>
+      <div class="dec-body">On new file creation, <code>CSVFormat</code> writes the header row normally. On append-resume (file already exists on disk), the format is rebuilt with <code>.setSkipHeaderRecord(true)</code> — preventing a duplicate header appearing mid-file after a restart.</div>
+    </div>
+    <div class="dec-card">
+      <div class="dec-header">
+        <span class="dec-icon ic-amber">NULL</span>
+        <div class="dec-title">Null marker and byte[] encoding</div>
+      </div>
+      <div class="dec-body">SQL <code>NULL</code> values are written as the configured <code>null-value</code> string (default <code>NULL</code>). <code>byte[]</code> columns (VARBINARY, IMAGE) are Base64-encoded to prevent binary garbage corrupting CSV parsing. The same null marker is used on the import side to reconstruct <code>null</code> inserts.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Spring Batch 5 changes ── -->
+<section id="sb5-changes">
+  <div class="section-label">08 — Migration</div>
+  <h2>Spring Batch 5 breaking changes</h2>
+  <p class="section-desc">Three API changes encountered and fixed during development.</p>
+
+  <div class="changes-list">
+    <div class="change-item">
+      <div class="ci-label">provider.init()</div>
+      <div class="ci-before">
+        <span class="ci-label-head">Spring Batch 4 — broken</span>
+        <span class="strike">provider.init();</span>
+      </div>
+      <div class="ci-after">
+        <span class="ci-label-head">Spring Batch 5 — correct</span>
+        provider.init(dataSource);
+      </div>
+    </div>
+    <div class="change-item">
+      <div class="ci-label">Job builder loop</div>
+      <div class="ci-before">
+        <span class="ci-label-head">Spring Batch 4 — broken</span>
+        <span class="strike">var flow = builder.flow(step);</span><br>
+        <span class="strike">flow = flow.next(nextStep);</span>
+      </div>
+      <div class="ci-after">
+        <span class="ci-label-head">Spring Batch 5 — correct</span>
+        SimpleJobBuilder b = builder.start(step);<br>
+        for (...) b.next(nextStep);
+      </div>
+    </div>
+    <div class="change-item">
+      <div class="ci-label">@Qualifier + Lombok</div>
+      <div class="ci-before">
+        <span class="ci-label-head">Silently broken</span>
+        <span class="strike">@Qualifier("sourceDS")</span><br>
+        <span class="strike">private final DataSource ds;</span>
+      </div>
+      <div class="ci-after">
+        <span class="ci-label-head">Always correct</span>
+        @Autowired ctor(<br>
+        &nbsp;&nbsp;@Qualifier("sourceDS") DataSource ds)
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── REST API ── -->
+<section id="rest-api">
+  <div class="section-label">09 — API reference</div>
+  <h2>REST API endpoints</h2>
+  <p class="section-desc">Base URL: <code style="color:var(--teal);font-family:'IBM Plex Mono',monospace;font-size:13px">http://localhost:8080/migration/api/v1</code></p>
+
+  <div class="ds-wrap">
+    <table class="api-table">
+      <thead>
+        <tr>
+          <th>Method</th>
+          <th>Path</th>
+          <th>Description</th>
+          <th>Key behavior</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="method m-post">POST</span></td>
+          <td class="endpoint">/jobs/export</td>
+          <td>Launch export job</td>
+          <td style="color:var(--muted);font-size:13px">Returns HTTP 202. Body: tables[], outputDir, chunkSize, resume</td>
+        </tr>
+        <tr>
+          <td><span class="method m-post">POST</span></td>
+          <td class="endpoint">/jobs/import</td>
+          <td>Launch import job</td>
+          <td style="color:var(--muted);font-size:13px">Returns HTTP 202. Body: tables[], truncateBeforeImport, resume</td>
+        </tr>
+        <tr>
+          <td><span class="method m-get">GET</span></td>
+          <td class="endpoint">/jobs/status/{id}</td>
+          <td>Execution status</td>
+          <td style="color:var(--muted);font-size:13px">Returns BatchStatus, exitCode, stepDetails with read/write/skip counts</td>
+        </tr>
+        <tr>
+          <td><span class="method m-get">GET</span></td>
+          <td class="endpoint">/jobs/history/{jobName}</td>
+          <td>Job history</td>
+          <td style="color:var(--muted);font-size:13px">jobName: exportJob | importJob. ?limit=N (default 10)</td>
+        </tr>
+        <tr>
+          <td><span class="method m-get">GET</span></td>
+          <td class="endpoint">/jobs/running/{jobName}</td>
+          <td>Live executions</td>
+          <td style="color:var(--muted);font-size:13px">Returns executionId, status, startTime, stepCount for running jobs</td>
+        </tr>
+        <tr>
+          <td><span class="method m-post">POST</span></td>
+          <td class="endpoint">/jobs/stop/{id}</td>
+          <td>Graceful stop</td>
+          <td style="color:var(--muted);font-size:13px">Signals STOPPED status after current chunk commit. Resumable.</td>
+        </tr>
+        <tr>
+          <td><span class="method m-get">GET</span></td>
+          <td class="endpoint">/discovery/tables</td>
+          <td>List source tables</td>
+          <td style="color:var(--muted);font-size:13px">Returns schema, table, rowCount, numericPkColumn, partitionable</td>
+        </tr>
+        <tr>
+          <td><span class="method m-get">GET</span></td>
+          <td class="endpoint">/discovery/csv-files</td>
+          <td>List CSV output files</td>
+          <td style="color:var(--muted);font-size:13px">Returns file list with table name, size, estimated row count</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  db-migration-service · Spring Boot 3.4 · Spring Batch 5 · Java 21 · MS SQL Server
+</footer>
+
+<script>
+const links = document.querySelectorAll('nav a');
+const sections = document.querySelectorAll('main section');
+const obs = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      links.forEach(l => l.classList.remove('active'));
+      const a = document.querySelector(`nav a[href="#${e.target.id}"]`);
+      if (a) a.classList.add('active');
+    }
+  });
+}, { rootMargin: '-30% 0px -60% 0px' });
+sections.forEach(s => obs.observe(s));
+</script>
+</body>
+</html>
